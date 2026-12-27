@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Captura a janela do FlameBrowser UI no X11 (para previews)
+# Uso: ./screenshot [nome]
+set -euo pipefail
+cd "$(dirname "$0")"
+name="${1:-shot}"
+mkdir -p shots
+export DISPLAY="${DISPLAY:-:0}"
+if [[ -z "${XAUTHORITY:-}" ]]; then
+  wm_pid=$(pgrep -x flamewm | head -1 || true)
+  if [[ -n "$wm_pid" && -r "/proc/$wm_pid/environ" ]]; then
+    xauth=$(tr '\0' '\n' < "/proc/$wm_pid/environ" | sed -n 's/^XAUTHORITY=//p' | head -1)
+    [[ -n "$xauth" ]] && export XAUTHORITY="$xauth"
+  fi
+fi
+wid=$(xdotool search --onlyvisible --class 'flamebrowser' 2>/dev/null | head -20 || true)
+if [[ -z "$wid" ]]; then
+  wid=$(xdotool search --onlyvisible --name '^FlameBrowser$' 2>/dev/null | head -20 || true)
+fi
+if [[ -z "$wid" ]]; then echo "janela FlameBrowser não encontrada" >&2; exit 1; fi
+# Várias janelas casam com a classe (a GTK cria janelas auxiliares pequenas).
+# Fica com a de maior área.
+best=""; bestarea=0
+for w in $wid; do
+  eval "$(xdotool getwindowgeometry --shell "$w" 2>/dev/null || true)"
+  [[ -z "${WIDTH:-}" || -z "${HEIGHT:-}" ]] && continue
+  area=$((WIDTH * HEIGHT))
+  if (( area > bestarea )); then bestarea=$area; best=$w; fi
+done
+wid=$best
+eval "$(xdotool getwindowgeometry --shell "$wid")"
+tmp=$(mktemp /tmp/flamebrowser-root-XXXXXX.png)
+scrot -o "$tmp"
+magick "$tmp" -crop "${WIDTH}x${HEIGHT}+${X}+${Y}" +repage "shots/${name}.png"
+rm -f "$tmp"
+echo "shots/${name}.png (${WIDTH}x${HEIGHT}+${X}+${Y})"

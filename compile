@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# FlameBrowser — navegador leve (C + Cairo/Pango + GTK3/WebKitGTK 4.1)
+# Uso: ./compile [--no-run] [--clean] [--pgo] [--] [URL ...]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+RUN=1
+PGO=0
+URLS=()
+for arg in "$@"; do
+  case "$arg" in
+    --no-run) RUN=0 ;;
+    --clean) rm -rf build ;;
+    --pgo) PGO=1 ;;
+    --) ;;
+    -*) echo "uso: ./compile [--no-run] [--clean] [--pgo] [URL ...]" >&2; exit 2 ;;
+    *) URLS+=("$arg") ;;
+  esac
+done
+
+mkdir -p build
+
+NTP_PATH="$(cd browser/extensions/flame-newtab && pwd)/newtab.html"
+NTP_URI="file://${NTP_PATH}"
+PROFILE_DIR="$(cd . && pwd)/browser/profile"
+
+CFLAGS=(-O3 -march=native -mtune=native -fomit-frame-pointer -pipe -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-deprecated-declarations)
+CFLAGS+=("$(printf '%s' "-DFLAME_NTP_URI=\"${NTP_URI}\"")")
+CFLAGS+=("$(printf '%s' "-DFLAME_PROFILE_DIR=\"${PROFILE_DIR}\"")")
+CFLAGS+=($(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 cairo pangocairo))
+LIBS=($(pkg-config --libs gtk+-3.0 webkit2gtk-4.1 cairo pangocairo) -lm -ldl)
+
+t0=$(date +%s%N)
+
+build_bin() {
+  local out="$1"; shift
+  gcc "${CFLAGS[@]}" "$@" -c src/main.c -o build/main.o
+  gcc "${CFLAGS[@]}" "$@" -c src/diag.c -o build/diag.o
+  gcc build/main.o build/diag.o -o "$out" "${LIBS[@]}" "$@"
+}
+
+if [[ "$PGO" == "1" ]]; then
+  PGO_DIR="$PWD/build/pgo-profile"
+  rm -rf "$PGO_DIR"
+  mkdir -p "$PGO_DIR"
+  build_bin build/flamebrowser-pgo "-fprofile-generate=${PGO_DIR}"
+  echo "PGO: treinando com a nova aba nativa (4 s)..."
+  if [[ -n "${DISPLAY:-}" ]]; then
+    timeout 4 ./build/flamebrowser-pgo >/dev/null 2>&1 || true
+  elif command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run -a timeout 4 ./build/flamebrowser-pgo >/dev/null 2>&1 || true
+  else
+    echo "PGO: sem DISPLAY/xvfb-run; usando perfil vazio" >&2
+  fi
+  build_bin build/flamebrowser "-fprofile-use=${PGO_DIR}" -fprofile-correction -Wno-missing-profile
+  rm -f build/flamebrowser-pgo
+else
+  build_bin build/flamebrowser
+fi
+strip --strip-unneeded build/flamebrowser 2>/dev/null || true
+t1=$(date +%s%N)
+ms=$(( (t1 - t0) / 1000000 ))
+size=$(stat -c %s build/flamebrowser)
+printf 'FlameBrowser compilado: build/flamebrowser (%d KB, %d ms)\n' "$((size / 1024))" "$ms"
+
+if [[ "$RUN" == "1" && -n "${DISPLAY:-}" ]]; then
+  exec ./build/flamebrowser "${URLS[@]}"
+elif [[ "$RUN" == "1" ]]; then
+  echo "DISPLAY não definido; binário pronto. Rode: DISPLAY=:0 ./build/flamebrowser [URL...]"
+fi

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Prévia standalone da chrome (sem navegador): Cairo + Pango + Xlib.
+# Uso: ./compile [--no-run] [--clean]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+RUN=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-run) RUN=0 ;;
+    --clean) rm -rf build ;;
+    *) echo "uso: ./compile [--no-run] [--clean]" >&2; exit 2 ;;
+  esac
+done
+
+mkdir -p build
+CFLAGS=(-O2 -pipe -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter)
+CFLAGS+=($(pkg-config --cflags x11 xrender cairo-xlib cairo-xlib-xrender pangocairo))
+LIBS=($(pkg-config --libs x11 xrender cairo-xlib cairo-xlib-xrender pangocairo) -lm)
+
+gcc "${CFLAGS[@]}" main.c -o build/flamebrowser-preview "${LIBS[@]}"
+strip --strip-unneeded build/flamebrowser-preview 2>/dev/null || true
+printf 'FlameBrowser preview compilado: build/flamebrowser-preview\n'
+
+if [[ "$RUN" == "1" && -n "${DISPLAY:-}" ]]; then
+  exec ./build/flamebrowser-preview
+elif [[ "$RUN" == "1" ]]; then
+  echo "DISPLAY não definido; binário pronto."
+fi

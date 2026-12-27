@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova aba</title>
+<link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ic-flame" viewBox="0 0 64 64">
+      <path fill="currentColor" d="M32 2 C36 15 47 21 49 37 C51 53 42 62 32 62 C20 62 11 53 12 39 C12 31 17 27 20 20 C18 15 17 9 22 4 C24 11 28 16 31 18 C32 12 32 7 32 2 Z"/>
+    </symbol>
+    <symbol id="ic-github" viewBox="0 0 64 64">
+      <g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="22" cy="14" r="5.5"/><circle cx="22" cy="50" r="5.5"/><circle cx="45" cy="32" r="5.5"/>
+        <path d="M22 19.5 V44.5 M22 19.5 C22 29 39.5 26.5 39.5 32"/>
+      </g>
+    </symbol>
+    <symbol id="ic-doc" viewBox="0 0 64 64">
+      <g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 6 H38 L48 16 V58 H16 Z M38 6 V16 H48 M22 30 H42 M22 39 H42 M22 48 H35"/>
+      </g>
+    </symbol>
+    <symbol id="ic-play" viewBox="0 0 64 64">
+      <rect x="4" y="14" width="56" height="36" rx="10" fill="currentColor"/>
+      <path d="M26 22 L42 32 L26 42 Z" fill="#0b0d11"/>
+    </symbol>
+    <symbol id="ic-mail" viewBox="0 0 64 64">
+      <g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="7" y="15" width="50" height="34" rx="5"/>
+        <path d="M10 19 L32 35 L54 19"/>
+      </g>
+    </symbol>
+    <symbol id="ic-search" viewBox="0 0 64 64">
+      <g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+        <circle cx="27" cy="27" r="15"/><path d="M38 38 L52 52"/>
+      </g>
+    </symbol>
+    <symbol id="ic-chevron" viewBox="0 0 64 64">
+      <path d="M22 12 L44 32 L22 52" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="dots" aria-hidden="true"></div>
+<svg class="watermark" viewBox="-100 -100 200 200" aria-hidden="true">
+  <g transform="rotate(9)" fill="none" stroke="#ffffff" stroke-width="1.4">
+    <path d="M8 -52 C14 -34 31 -24 33 2 C35 28 20 46 0 50 C-18 52 -37 36 -35 10 C-34 -2 -27 -8 -23 -18 C-27 -24 -29 -33 -22 -42 C-18 -30 -10 -21 -3 -18 C0 -31 4 -43 8 -52 Z"/>
+  </g>
+</svg>
+
+<main class="wrap">
+  <section class="clock-block">
+    <div id="clock" class="clock">00:00</div>
+    <div id="date" class="date">—</div>
+  </section>
+
+  <form id="search-form" class="search" action="https://duckduckgo.com/" method="get" autocomplete="off">
+    <svg class="search-ic"><use href="#ic-search"/></svg>
+    <input id="q" name="q" type="text" placeholder="Pesquise ou digite um endereço" spellcheck="false" autocomplete="off">
+    <kbd class="hint" id="hint">Ctrl K</kbd>
+  </form>
+
+  <nav class="shortcuts" aria-label="Atalhos">
+    <a class="shortcut" href="https://github.com/cookiepy0/flamebrowser">
+      <span class="tile"><svg class="flame-ic"><use href="#ic-flame"/></svg></span>
+      <span class="label">FlameBrowser</span>
+    </a>
+    <a class="shortcut" href="https://github.com/">
+      <span class="tile"><svg><use href="#ic-github"/></svg></span>
+      <span class="label">GitHub</span>
+    </a>
+    <a class="shortcut" href="https://github.com/cookiepy0">
+      <span class="tile tile-fwm"><span class="fwm-f">F</span><span class="fwm-bar"></span></span>
+      <span class="label">FlameWM</span>
+    </a>
+    <a class="shortcut" href="https://github.com/cookiepy0/flamebrowser/tree/main/docs">
+      <span class="tile tile-doc"><svg><use href="#ic-doc"/></svg></span>
+      <span class="label">Documentação</span>
+    </a>
+    <a class="shortcut" href="https://www.youtube.com/">
+      <span class="tile tile-yt"><svg><use href="#ic-play"/></svg></span>
+      <span class="label">YouTube</span>
+    </a>
+    <a class="shortcut" href="https://mail.google.com/">
+      <span class="tile"><svg><use href="#ic-mail"/></svg></span>
+      <span class="label">E-mail</span>
+    </a>
+  </nav>
+
+  <section class="recent">
+    <div class="recent-title">CONTINUAR NAVEGANDO</div>
+    <div class="cards">
+      <a class="card" href="https://github.com/cookiepy0/flamebrowser">
+        <span class="fav fav-github"><svg><use href="#ic-github"/></svg></span>
+        <span class="card-text"><strong>FlameBrowser · GitHub</strong><small>github.com/cookiepy0/flamebrowser</small></span>
+        <svg class="chev"><use href="#ic-chevron"/></svg>
+      </a>
+      <a class="card" href="https://github.com/cookiepy0/flamebrowser/tree/main/docs">
+        <span class="fav fav-doc"><svg><use href="#ic-doc"/></svg></span>
+        <span class="card-text"><strong>FlameWM — Documentação</strong><small>github.com/cookiepy0/flamebrowser/docs</small></span>
+        <svg class="chev"><use href="#ic-chevron"/></svg>
+      </a>
+      <a class="card" href="https://www.youtube.com/">
+        <span class="fav fav-yt"><svg><use href="#ic-play"/></svg></span>
+        <span class="card-text"><strong>YouTube — Início</strong><small>youtube.com</small></span>
+        <svg class="chev"><use href="#ic-chevron"/></svg>
+      </a>
+    </div>
+  </section>
+</main>
+
+<script src="newtab.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# build artifacts
+build/
+*.o
+*.so
+pgo-profile/
+
+# runtime profile / cache / dados do navegador
+browser/profile/
+browser/cache/
+browser/sessions/
+
+# binarios de terceiros (AppImage antigo do Thorium + squashfs extraido).
+# Nao redistribuir: nao e nosso e passa do limite de 100 MB do GitHub.
+browser/thorium/
+
+# capturas e saidas de benchmark
+shots/
+results/
+*.core
+core.*
+
+# backups e fontes originais pre-mudanca
+backup/
+*.orig
+*.bak
+
+# logs
+*.log

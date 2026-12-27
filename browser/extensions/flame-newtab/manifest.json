@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Thorium Flame — Nova aba",
+  "version": "1.0.0",
+  "description": "Nova aba no estilo FlameWM para o Thorium Flame.",
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  }
+}

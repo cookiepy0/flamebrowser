@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Thorium Flame Theme",
+  "version": "1.0.0",
+  "description": "Tema escuro com acento vermelho FlameWM para o Thorium.",
+  "theme": {
+    "colors": {
+      "frame": [11, 13, 17],
+      "frame_inactive": [11, 13, 17],
+      "toolbar": [18, 21, 27],
+      "toolbar_text": [242, 244, 247],
+      "toolbar_button_icon": [222, 227, 234],
+      "bookmark_text": [222, 227, 234],
+      "tab_text": [242, 244, 247],
+      "tab_background_text": [154, 163, 175],
+      "tab_line": [211, 47, 47],
+      "omnibox_background": [26, 30, 38],
+      "omnibox_text": [242, 244, 247],
+      "ntp_background": [11, 13, 17],
+      "ntp_text": [242, 244, 247],
+      "button_background": [211, 47, 47]
+    },
+    "properties": {
+      "ntp_background_alignment": "center",
+      "ntp_background_repeat": "no-repeat"
+    },
+    "tints": {
+      "buttons": [0, 0, 0.92]
+    }
+  }
+}

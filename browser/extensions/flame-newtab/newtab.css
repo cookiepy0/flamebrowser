@@ -1,0 +1,247 @@
+* { box-sizing: border-box; margin: 0; padding: 0; transition: none !important; animation: none !important; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: #0b0d11;
+  color: #f2f4f7;
+  font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  position: relative;
+  background: linear-gradient(180deg, #0b0e12 0%, #12151b 100%);
+}
+
+/* Fallback HTML: sem padrão radial repetido nem marca d'água SVG;
+ * a nova aba padrão agora é nativa em Cairo/Pango. */
+.dots, .watermark { display: none; }
+
+.wrap {
+  position: relative;
+  z-index: 1;
+  width: min(1000px, 92vw);
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 6px;
+}
+
+.clock-block { text-align: center; margin-bottom: 30px; }
+
+.clock {
+  font-size: 62px;
+  font-weight: 300;
+  line-height: 1.18;
+  letter-spacing: 0.5px;
+  color: rgba(247, 248, 250, 0.97);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.45);
+}
+
+.date {
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 1.6px;
+  color: rgba(158, 171, 189, 0.92);
+}
+
+/* barra de busca */
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(580px, 100%);
+  height: 48px;
+  padding: 0 13px 0 25px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 0 0 0 rgba(211, 47, 47, 0);
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  cursor: text;
+}
+
+.search:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(211, 47, 47, 0.50);
+  box-shadow: 0 0 0 4px rgba(211, 47, 47, 0.09);
+}
+
+.search:focus-within {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(211, 47, 47, 0.80);
+  box-shadow: 0 0 0 4px rgba(211, 47, 47, 0.16);
+}
+
+.search-ic {
+  width: 19px;
+  height: 19px;
+  color: rgba(194, 204, 219, 0.85);
+  flex: none;
+  margin-right: 12px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f4f6f9;
+  font: 400 13px/1 "Noto Sans", sans-serif;
+}
+
+.search input::placeholder { color: rgba(158, 168, 184, 0.85); }
+
+.hint {
+  flex: none;
+  font: 500 9.5px/1 "Noto Sans", sans-serif;
+  color: rgba(153, 166, 184, 0.9);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 7px;
+  padding: 6px 9px;
+  margin-left: 10px;
+}
+
+/* atalhos */
+.shortcuts {
+  display: flex;
+  gap: 22px;
+  margin-top: 38px;
+}
+
+.shortcut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: rgba(194, 204, 219, 0.92);
+  border-radius: 20px;
+  outline: none;
+}
+
+.tile {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow: 0 0 0 0 rgba(211, 47, 47, 0);
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.tile svg { width: 28px; height: 28px; color: rgba(244, 246, 249, 0.94); }
+.flame-ic { color: #f4f6f9 !important; }
+.fwm-f { font-size: 26px; font-weight: 700; color: #f2f4f7; line-height: 1; margin-top: -2px; }
+.fwm-bar { position: absolute; bottom: 12px; width: 12px; height: 2.6px; border-radius: 2px; background: #d32f2f; }
+.tile-doc svg { color: #cfe0ff; }
+.tile-yt svg { color: #ff3b4e; }
+
+.label {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(194, 204, 219, 0.92);
+  transition: color 140ms ease;
+}
+
+.shortcut:hover .tile, .shortcut:focus-visible .tile {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(211, 47, 47, 0.78);
+  box-shadow: 0 0 0 5px rgba(211, 47, 47, 0.22);
+}
+.shortcut:hover .label, .shortcut:focus-visible .label { color: #f7f8fa; }
+.shortcut:focus-visible .tile { box-shadow: 0 0 0 5px rgba(211, 47, 47, 0.32), 0 0 0 2px rgba(255, 255, 255, 0.5) inset; }
+
+/* recentes */
+.recent {
+  width: min(778px, 100%);
+  margin-top: 32px;
+}
+
+.recent-title {
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  color: rgba(140, 153, 171, 0.9);
+  margin: 0 0 10px 4px;
+}
+
+.cards { display: flex; gap: 14px; }
+
+.card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 14px;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 14px;
+  bottom: 14px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: #d32f2f;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.card:hover, .card:focus-visible {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.22);
+  outline: none;
+}
+.card:hover::before, .card:focus-visible::before { opacity: 0.95; }
+
+.fav {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+.fav svg { width: 17px; height: 17px; }
+.fav-github { background: #e6eaf0; color: #1f2430; }
+.fav-doc { background: #3b82f6; color: #ffffff; }
+.fav-yt { background: #ff2d46; color: #ffffff; }
+
+.card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.card-text strong { font-size: 12.5px; font-weight: 500; color: rgba(240, 243, 247, 0.96); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-text small { font-size: 10.5px; color: rgba(148, 161, 179, 0.92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chev { flex: none; width: 13px; height: 13px; color: rgba(158, 171, 189, 0.65); }
+.card:hover .chev, .card:focus-visible .chev { color: rgba(244, 246, 249, 0.95); }
+
+@media (max-width: 860px) {
+  .shortcuts { gap: 12px; }
+  .cards { flex-direction: column; }
+  .card { flex: none; }
+  .recent { margin-top: 22px; }
+  .clock { font-size: 52px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
