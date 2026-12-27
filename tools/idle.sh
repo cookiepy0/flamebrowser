@@ -23,7 +23,7 @@ for p in $(pgrep -x WebKitWebProces) $(pgrep -x WebKitNetworkPr); do
 done
 sleep 2
 
-(DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_STATS=1 FLAME_STATS_SECS=60 \
+(DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_ISOLATED=1 FLAME_STATS=1 FLAME_STATS_SECS=60 \
   ./build/flamebrowser "https://github.com" >/tmp/idle.log 2>&1 </dev/null &)
 sleep 16
 wid=$(xdotool search --onlyvisible --name '^FlameBrowser$' | tail -1)

@@ -36,7 +36,7 @@ q="?startAutomatically=1&dumpJSONResults=1"
 log=/tmp/js_$TAG.log
 url="https://browserbench.org/JetStream/$q"
 
-(DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_CONSOLE=1 FLAME_STATS=1 \
+(DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_ISOLATED=1 FLAME_CONSOLE=1 FLAME_STATS=1 \
   FLAME_STATS_SECS=30 "$@" ./build/flamebrowser "$url" >"$log" 2>&1 </dev/null &)
 
 # espera o score aparecer no stdout (console do site)

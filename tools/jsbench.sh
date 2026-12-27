@@ -52,7 +52,7 @@ kill_all() {
 for t in $TESTS; do
   log=/tmp/jsb_$t.log
   kill_all
-  (DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_PROBE=1 \
+  (DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_ISOLATED=1 FLAME_PROBE=1 \
     ./build/flamebrowser \
     "https://browserbench.org/JetStream/?startAutomatically=1&testList=$t" \
     >"$log" 2>&1 </dev/null &)

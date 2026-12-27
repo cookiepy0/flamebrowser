@@ -19,21 +19,80 @@ Dependências (Arch): `gtk3`, `webkit2gtk-4.1`, `cairo`, `pango`.
 O `preview/` guarda a prévia standalone da chrome (sem navegador), com
 `preview/compile` próprio; não é mais o executável principal.
 
+## O que ele faz
+
+- **Abas**: arrastar para reordenar, fechar com o botão do meio, reabrir a
+  última fechada, ícone de som/mudo, menu de contexto; a sessão volta ao abrir,
+  com as abas "adormecidas" (só carregam quando são vistas).
+- **Barra de endereço** com sugestões de histórico e favoritos e
+  autocompletar. Texto comum vira busca (buscador configurável no menu).
+- **Histórico, favoritos e downloads** num painel lateral com filtro.
+- **Localizar na página, zoom por site, imprimir, salvar página, código-fonte,
+  inspetor (F12), tela cheia.**
+- **Logins persistem** (cookies em disco); popups de login (OAuth) funcionam.
+- **Permissões por site** (localização, câmera, microfone, notificações) e
+  aviso de certificado inválido.
+- **Janela privada**: nada é gravado em disco.
+- **Instância única**: abrir um link de fora cria uma aba na janela existente.
+- **Bloqueador de anúncios ligado por padrão** (abaixo).
+
+Não tem: extensões (o WebKitGTK 4.1 não oferece WebExtensions), gerenciador de
+senhas, sincronização, nem várias janelas normais no mesmo perfil.
+
+## Bloqueador de anúncios
+
+O uBlock Origin em si não roda aqui, por falta de suporte a extensões no motor.
+Usamos **as mesmas listas** (filtros do uBlock, EasyList, EasyPrivacy e EasyList
+Portuguese), convertidas para as regras nativas do WebKit: viram bytecode em
+disco e são avaliadas pelo motor, sem JavaScript por página.
+
+- Primeira execução: vale uma lista mínima embutida até as completas baixarem
+  (alguns segundos). Depois, atualização a cada 4 dias num processo filho de
+  baixa prioridade, que sai em seguida (pico de ~440 MB durante a conversão).
+- O escudo da barra liga/desliga e libera um site. Liberar um site recompila as
+  regras: leva ~6 s e a página recarrega sozinha.
+- Filtros próprios (sintaxe uBlock): `browser/profile/adblock/user.txt`.
+- Com menos de 3 GB de RAM a EasyPrivacy fica de fora (`FLAME_ADBLOCK_FULL=1`
+  força).
+- Limites: scriptlets (`+js`), filtros procedurais e expressões regulares que o
+  WebKit não aceita são ignorados (~5 mil de ~148 mil). No YouTube há um script
+  próprio que remove os campos de anúncio; pode parar quando o site mudar.
+
 ## Atalhos
 
 | Tecla | Ação |
 |---|---|
-| `Ctrl+T` | Nova aba |
-| `Ctrl+W` | Fecha aba |
-| `Ctrl+L` | Foca omnibox |
-| `Ctrl+R` / `F5` | Recarrega |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Alterna abas |
-| `Ctrl+K` ou `/` | Busca na nova aba |
-| `Enter` | Navega (omnibox ou busca) |
-| `Esc` | Sai da omnibox |
+| `Ctrl+T` / `Ctrl+W` / `Ctrl+Shift+T` | Nova aba / fecha / reabre a última fechada |
+| `Ctrl+Tab`, `Ctrl+PgUp/PgDn`, `Ctrl+1..9` | Troca de aba (`Ctrl+Shift+PgUp/PgDn` move) |
+| `Ctrl+L`, `Ctrl+K`, `Alt+D`, `F6` | Barra de endereço |
+| `Ctrl+R`/`F5`, `Ctrl+Shift+R` | Recarrega / recarrega sem cache |
+| `Alt+←` / `Alt+→` | Voltar / avançar |
+| `Ctrl+F`, `F3`, `Shift+F3` | Localizar, próximo, anterior |
+| `Ctrl+D`, `Ctrl+Shift+O`, `Ctrl+Shift+B` | Favoritar / favoritos / barra de favoritos |
+| `Ctrl+H`, `Ctrl+J` | Histórico / downloads |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | Zoom do site |
+| `Ctrl+Shift+N` | Janela privada |
+| `Ctrl+P`, `Ctrl+S`, `Ctrl+U`, `F12` | Imprimir / salvar / código-fonte / inspetor |
+| `F11` | Tela cheia |
+| `Ctrl+Shift+Del`, `Ctrl+Shift+Q` | Limpar dados / sair |
 
-Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
-(vira `http://`) ou texto (busca no DuckDuckGo em pt-BR/geral).
+## Configuração
+
+Quase tudo está no menu. O resto fica em `browser/profile/settings.ini`, grupo
+`[geral]` (edite com o navegador fechado):
+
+| Chave | Efeito |
+|---|---|
+| `buscador`, `pasta_downloads`, `restaurar_sessao`, `barra_favoritos`, `adblock`, `ortografia` | o que o nome diz |
+| `reduzir_animacoes` | corta animações CSS das páginas (padrão `1`) |
+| `fps`, `processos`, `descartar_seg` | teto de quadros, de processos web e segundos até adormecer aba oculta |
+| `webgl`, `webrtc`, `mudo_oculta` | liga/desliga; `mudo_oculta=1` cala abas ocultas |
+
+Os padrões dependem da máquina. Com até 2 núcleos ou menos de 3 GB valem os
+limites mais apertados descritos abaixo; acima disso WebAudio, WebRTC e o cache
+de voltar/avançar vêm ligados, o teto sobe para até 60 fps e a aba oculta só
+adormece após 5 min. `FLAME_ISOLATED=1` abre sem sessão nem instância única
+(usado pelos benchmarks).
 
 ## Otimizações do WebKitGTK
 
@@ -72,7 +131,9 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
 - **glibc**: `MALLOC_ARENA_MAX=2` + `mallopt(M_ARENA_MAX, 2)` cedo, e
   `malloc_trim(0)` ao terminar carga/fechar aba. `FLAME_MALLOC_TUNE=0` desliga.
 - **Software puro em X11**: `WEBKIT_DISABLE_COMPOSITING_MODE=1`,
-  `WEBKIT_DISABLE_DMABUF_RENDERER=1`, `WEBKIT_DISABLE_DMABUF_ATLAS=1` e
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`, `WEBKIT_DISABLE_DMABUF_ATLAS=1`,
+  `__EGL_VENDOR_LIBRARY_FILENAMES=/dev/null` (a interface deixa de carregar os
+  drivers de vídeo: 95 -> 41 MB) e
   `hardware_acceleration_policy=NEVER`. `FLAME_RAW_ENV=0` desliga os três
   primeiros para diagnóstico (não melhorou o custo no E5300/GMA4).
 - **Mídia com gesto**: mídia e WebGL ficam habilitados; vídeo com som só toca
@@ -106,10 +167,12 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
 - **Nova aba nativa**: dashboard desenhado em Cairo/Pango, sem `WebKitWebView`
   nem `WebKitWebProcess`; a webview/processo só nascem ao navegar para um site
   real. Relógio nativo acorda na virada do minuto.
-- **Abas ocultas**: ficam mudas automaticamente e são descartadas após
-  `FLAME_DISCARD_SECS` segundos (default 120; `0` desliga); ao voltar, recarregam
-  a URL salva. `FLAME_DEBUG=1` mostra `[discard]`.
-- **WebKit low-end**: por padrão WebGL, WebAudio e page cache ficam desligados
+- **Abas ocultas**: adormecem após `FLAME_DISCARD_SECS` segundos (120 em máquina
+  fraca, 300 nas demais; `0` desliga) e voltam com o histórico de
+  voltar/avançar. Não adormecem com som, câmera, download ou formulário
+  preenchido, nem sites autorizados a notificar (mensageiros); estes também não
+  são congelados ao minimizar. `FLAME_DEBUG=1` mostra `[discard]`.
+- **WebKit low-end**: em máquina fraca WebGL, WebAudio e page cache ficam desligados
   (2D canvas acelerado também); `FLAME_WEBGL=1`, `FLAME_WEBAUDIO=1` e
   `FLAME_PAGE_CACHE=1` reativam. Smooth scrolling desligado.
 - **`FLAME_COMPOSITING=1`**: mantém o caminho de composição ligado para site
@@ -126,7 +189,27 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
 - **NTP HTML** (`browser/extensions/flame-newtab`) continua como fallback, sem
   gradiente radial repetido/marca d'água; pode ser forçado via `FLAME_NTP_URI`.
 
-### Medições neste PC (Pentium E5300, 2 GiB, GMA4)
+### Comparação com o Brave (12 núcleos, 24 GB, dez/2026)
+
+Brave 158 com perfil novo e sem extensões, os dois em display virtual **sem
+GPU** e com as mesmas teclas. Memória = PSS somado de todos os processos;
+mediana de 3 rodadas (abertura: 8 ou mais).
+
+| | FlameBrowser | Brave |
+|---|---:|---:|
+| Janela visível | **60 ms** | 219 ms |
+| Memória na nova aba | **27 MB** (1 processo) | 323 MB (10 processos) |
+| Memória com 1 aba (Wikipédia) | 428 MB | **312 MB** |
+| Memória com 3 abas recém-abertas (+ GitHub, g1) | 914 MB | **544 MB** |
+| CPU para abrir as três | 10,1 s | **7,9 s** |
+
+Com páginas abertas o custo é do WebKit, e nele o Blink do Brave é mais
+econômico. O que compensa aqui é adormecer as abas ocultas: numa rodada, as
+mesmas três abas foram de 791 para 446 MB com duas dormindo. Limitar
+mais a memória do motor (`FLAME_PRESSURE_MB`, `Malloc=1`, heap menor do
+JavaScript) foi medido: o ganho some no ruído ou custa mais CPU.
+
+### Medições no Pentium E5300 (2 GiB, GMA4)
 
 Medições registradas durante a navegação no GitHub, com JS/animações/WebGL
 habilitados. Os valores de memória abaixo são do `WebKitWebProcess`, não do
@@ -193,6 +276,8 @@ o navegador. Ao atualizar o WebKitGTK:
 ```
 compile                 build do navegador (C + GTK3/WebKitGTK)
 src/main.c              UI Cairo/Pango + shell GTK/WebKit
+src/adblock.c           listas uBlock/EasyList -> regras nativas do WebKit
+src/store.c             configurações, histórico, favoritos, sessão, instância única
 browser/extensions/     dashboard da nova aba (HTML/CSS/JS)
 browser/profile/        dados do perfil (webkit-data, webkit-cache)
 preview/                prévia standalone antiga da chrome

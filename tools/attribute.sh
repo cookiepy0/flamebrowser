@@ -43,7 +43,7 @@ declare -A before
 map_pids() { for p in $(pgrep -x WebKitWebProces || true); do echo "$p"; done; }
 for p in $(map_pids); do before[$p]=1; done
 
-(DISPLAY=:0 XAUTHORITY="$xauth" setsid ./build/flamebrowser "https://github.com" \
+(DISPLAY=:0 XAUTHORITY="$xauth" setsid env FLAME_ISOLATED=1 ./build/flamebrowser "https://github.com" \
   >/tmp/attr.log 2>&1 </dev/null &)
 sleep 20
 wid=$(xdotool search --onlyvisible --name '^FlameBrowser$' | tail -1)
