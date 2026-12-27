@@ -51,11 +51,15 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
   - Se uma versão futura do WebKit remover/ignorar esse hook, o browser
     continua funcionando sem o teto (não há patch binário frágil no `.so`);
     confira com `FLAME_DEBUG=1` a linha `display 60Hz -> teto de 15 fps`.
-- **Um WebProcess para todas as abas**: abas novas usam
-  `webkit_web_view_new_with_related_view()`, compartilhando o mesmo
-  WebProcess e NetworkSession. Sem isso cada aba abre um WebProcess próprio
-  (~50-80 MB RSS cada). `process-swap-on-cross-site-navigation-enabled=false`
-  evita troca/criação de processos ao navegar entre domínios.
+- **Abas relacionadas e isolamento de processos**: abas novas usam
+  `webkit_web_view_new_with_related_view()`, reutilizando o contexto de
+  navegação e o `NetworkSession` da primeira aba viva. Isso evita criar uma
+  web view totalmente independente para cada aba, mas **não garante um único
+  WebProcess**: o WebKitGTK mantém isolamento por site/origem e pode criar
+  processos adicionais conforme os domínios visitados. A opção
+  `process-swap-on-cross-site-navigation-enabled=false` desativa a troca de
+  processo nessa navegação quando aplicável; ela não remove o isolamento de
+  segurança nem impõe um limite global de processos.
 - **WebKitMemoryPressureSettings**: 768 MB de limite por processo (default do
   WebKit = RAM do sistema, 1923 MB), `conservative=0.50` (384 MB),
   `strict=0.75` (576 MB), poll de 10 s, kill desligado. Com 768 MB o GitHub
@@ -93,7 +97,7 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
   estado `D`. O sinal `web-process-terminated` recarrega a aba, no máximo 3
   vezes em 60 s, e depois mostra um aviso em vez de deixar a página em branco.
 - **Cache em disco persistente** em `browser/profile/webkit-data` e
-  `browser/profile/webkit-cache` (cache model `WEB_BROWSER`).
+  `browser/profile/webkit-cache` (cache model `DOCUMENT_BROWSER` por padrão; `FLAME_CACHE_MODEL=web` seleciona `WEB_BROWSER`).
 - **Chrome idle**: desenho por evento (sem timer/loop), sem transições;
   relógio da nova aba acorda só na virada do minuto (sem `setInterval` 1 s).
 - **Chrome em cache**: superfície Cairo própria da chrome, hover redesenha só
@@ -115,13 +119,21 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
 
 ### Medições neste PC (Pentium E5300, 2 GiB, GMA4)
 
-- GitHub com JS/animações/WebGL ligados, sem teto: um único
-  `WebKitWebProcess` ficava em **95-110% de um núcleo**, ~420-460 MB RSS,
-  segurando a página inteira.
-- GitHub com o teto de 15 fps: **~23-37% de um núcleo**, ~220-360 MB RSS;
-  página rola e responde normalmente. UI idle ~0% CPU; abas novas reaproveitam
-  um único WebKitWebProcess.
-- Navegar para `example.com`/nova aba: WebProcess volta a ~0% CPU.
+Medições registradas durante a navegação no GitHub, com JS/animações/WebGL
+habilitados. Os valores de memória abaixo são do `WebKitWebProcess`, não do
+navegador inteiro.
+
+| Cenário | CPU do WebProcess | RSS do WebProcess | Observação |
+|---|---:|---:|---|
+| GitHub, sem teto de FPS | 95-110% de um núcleo | ~420-460 MB | Página com atividade contínua de JS/animações |
+| GitHub, teto de 15 FPS | ~23-37% de um núcleo | ~220-360 MB | Rolagem e interação permaneceram responsivas |
+
+Em uma amostra separada de smoke test em repouso, com uma aba aberta, o
+monitoramento registrou **220-256 MB PSS**, **355-394 MB RSS** e **0,2-0,3%
+de CPU total**. Essa amostra teve um WebProcess, mas não representa uma
+garantia para várias abas ou domínios: o WebKitGTK pode manter processos
+separados por site. Os resultados variam com o conteúdo, cache, versão do
+WebKitGTK e número de sites ativos.
 
 ### Tela preta e congelamento ao minimizar (tela preta por idle)
 

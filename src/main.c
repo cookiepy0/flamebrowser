@@ -1278,10 +1278,9 @@ static void setup_web_context(void) {
         "memory-pressure-settings", pressure_on ? mem_pressure : NULL,
         "process-swap-on-cross-site-navigation-enabled", FALSE,
         NULL);
-    /* Modelo de cache: WEB_BROWSER (default do WebKit) mantém cache de memória
-     * e disco grande, o que em 2 GiB aparece como PSS mapeado dentro do
-     * WebProcess (WebKitCache). DOCUMENT_BROWSER usa limites menores e é o
-     * default aqui; FLAME_CACHE_MODEL=web|document|viewer força outro. */
+    /* Modelo de cache: DOCUMENT_BROWSER é o default, com limites menores para
+     * máquinas de pouca RAM. FLAME_CACHE_MODEL=web|document|viewer permite
+     * selecionar outro perfil; web usa o cache mais agressivo do WebKit. */
     {
         const char *cm = getenv("FLAME_CACHE_MODEL");
         WebKitCacheModel model = WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER;
@@ -1824,8 +1823,8 @@ static void ensure_webview_for_tab(int idx, const char *uri) {
         }
         return;
     }
-    /* related-view compartilha o MESMO WebProcess/NetworkSession da primeira
-     * aba viva; sem isso cada aba custa ~50-80 MB RSS. */
+    /* related-view reutiliza o contexto de navegação/NetworkSession da
+     * primeira aba viva. O WebKit ainda pode separar WebProcesses por site. */
     WebKitWebView *related = first_live_view();
     GtkWidget *wv;
     if (related) wv = webkit_web_view_new_with_related_view(related);
