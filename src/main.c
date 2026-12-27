@@ -1095,13 +1095,23 @@ static WebKitWebsiteDataManager *data_mgr = NULL;
 static WebKitWebContext *web_ctx = NULL;
 static WebKitMemoryPressureSettings *mem_pressure = NULL;
 
+/* FLAME_COMPOSITING=1: mantém o caminho de composição ligado para o jogo
+ * WebGL (three.js) conseguir criar contexto. Sem isso o tuning abaixo desliga
+ * composição/DMABUF e o renderer morre em "A WebGL context could not be
+ * created". Não liga WebGL nem WebAudio; combine com FLAME_WEBGL=1 (e
+ * FLAME_WEBAUDIO=1 se o site tiver som). */
+static int compositing_forced(void) {
+    const char *v = getenv("FLAME_COMPOSITING");
+    return v && strcmp(v, "0") != 0;
+}
+
 /* Knobs brutos (antes de qualquer thread): X11/Skia em software sem tentar
  * EGL/DMABUF e glibc com poucas arenas. Herdado pelos processos filhos do
  * WebKit (WebProcess/NetworkProcess). */
 static void tune_runtime_early(void) {
     /* FLAME_RAW_ENV=0 desliga os flags de ambiente (diagnóstico). */
     const char *raw_env = getenv("FLAME_RAW_ENV");
-    if (!raw_env || strcmp(raw_env, "0") != 0) {
+    if ((!raw_env || strcmp(raw_env, "0") != 0) && !compositing_forced()) {
         setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", 0);
         setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0);
         setenv("WEBKIT_DISABLE_DMABUF_ATLAS", "1", 0);
@@ -1332,6 +1342,7 @@ static void setup_web_context(void) {
  * otimizações de pintura que só fazem sentido com GPU. */
 static void tune_web_features(WebKitSettings *st) {
     if (getenv("FLAME_NO_FEATURE_TUNE")) return;
+    const int comp = compositing_forced();
     static const char *off[] = {
         "AcceleratedCompositing",
         "ForceCompositingMode",
@@ -1343,6 +1354,8 @@ static void tune_web_features(WebKitSettings *st) {
         "CSSPaintingAPI",
         "SpatialNavigation",
     };
+    /* Índices 0-4 do vetor acima são o caminho de composição/canvas. */
+    const size_t comp_count = 5;
     WebKitFeatureList *all = webkit_settings_get_all_features();
     if (!all) return;
     gsize n = webkit_feature_list_get_length(all);
@@ -1351,6 +1364,7 @@ static void tune_web_features(WebKitSettings *st) {
         const char *id = webkit_feature_get_identifier(f);
         if (!id) continue;
         for (size_t k = 0; k < sizeof(off) / sizeof(off[0]); k++) {
+            if (comp && k < comp_count) continue; /* composição preservada */
             if (strcmp(id, off[k]) == 0) {
                 webkit_settings_set_feature_enabled(st, f, FALSE);
                 if (getenv("FLAME_DEBUG"))
@@ -1389,7 +1403,9 @@ static gboolean on_video_leave_fullscreen(WebKitWebView *v, gpointer data) {
 static void configure_web_view(WebKitWebView *view) {
     WebKitSettings *st = webkit_web_view_get_settings(view);
     /* GMA 4 Series não tem GPU utilizável pelo WebKit: render em CPU. */
-    webkit_settings_set_hardware_acceleration_policy(st, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+    webkit_settings_set_hardware_acceleration_policy(st,
+        compositing_forced() ? WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS
+                             : WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
     webkit_settings_set_allow_file_access_from_file_urls(st, TRUE);
     webkit_settings_set_enable_smooth_scrolling(st, FALSE);
     webkit_settings_set_enable_back_forward_navigation_gestures(st, FALSE);

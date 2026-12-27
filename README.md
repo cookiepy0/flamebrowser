@@ -112,6 +112,15 @@ Digitar na omnibox: URL com esquema, domínio (vira `https://`), `localhost`
 - **WebKit low-end**: por padrão WebGL, WebAudio e page cache ficam desligados
   (2D canvas acelerado também); `FLAME_WEBGL=1`, `FLAME_WEBAUDIO=1` e
   `FLAME_PAGE_CACHE=1` reativam. Smooth scrolling desligado.
+- **`FLAME_COMPOSITING=1`**: mantém o caminho de composição ligado para site
+  que exige WebGL (three.js e afins). Sem ela o app exporta
+  `WEBKIT_DISABLE_COMPOSITING_MODE`, `WEBKIT_DISABLE_DMABUF_RENDERER` e
+  `WEBKIT_DISABLE_DMABUF_ATLAS`, desliga `AcceleratedCompositing`/
+  `ForceCompositingMode` e usa `WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER`,
+  e o renderer morre em "A WebGL context could not be created". Não liga WebGL
+  sozinha: combine com `FLAME_WEBGL=1` (e `FLAME_WEBAUDIO=1` se houver som).
+  Em GPU antiga sem GBM (ex.: GMA4/G41, só GLES 2.0) o contexto só sobe com
+  rasterizador software: `LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe`.
 - **Build**: `-O3 -march=native -mtune=native -fomit-frame-pointer`; `--pgo`
   gera perfil treinando a nova aba nativa e recompila com `-fprofile-use`.
 - **NTP HTML** (`browser/extensions/flame-newtab`) continua como fallback, sem
