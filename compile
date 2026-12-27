@@ -27,16 +27,21 @@ PROFILE_DIR="$(cd . && pwd)/browser/profile"
 CFLAGS=(-O3 -march=native -mtune=native -fomit-frame-pointer -pipe -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-deprecated-declarations)
 CFLAGS+=("$(printf '%s' "-DFLAME_NTP_URI=\"${NTP_URI}\"")")
 CFLAGS+=("$(printf '%s' "-DFLAME_PROFILE_DIR=\"${PROFILE_DIR}\"")")
-CFLAGS+=($(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 cairo pangocairo))
-LIBS=($(pkg-config --libs gtk+-3.0 webkit2gtk-4.1 cairo pangocairo) -lm -ldl)
+CFLAGS+=($(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1 cairo pangocairo gio-unix-2.0))
+LIBS=($(pkg-config --libs gtk+-3.0 webkit2gtk-4.1 cairo pangocairo gio-unix-2.0) -lm -ldl)
 
 t0=$(date +%s%N)
 
 build_bin() {
   local out="$1"; shift
-  gcc "${CFLAGS[@]}" "$@" -c src/main.c -o build/main.o
-  gcc "${CFLAGS[@]}" "$@" -c src/diag.c -o build/diag.o
-  gcc build/main.o build/diag.o -o "$out" "${LIBS[@]}" "$@"
+  local src objs=() pids=() p
+  for src in src/*.c; do
+    local o="build/$(basename "${src%.c}").o"
+    objs+=("$o")
+    gcc "${CFLAGS[@]}" "$@" -c "$src" -o "$o" & pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p"; done
+  gcc "${objs[@]}" -o "$out" "${LIBS[@]}" "$@"
 }
 
 if [[ "$PGO" == "1" ]]; then

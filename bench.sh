@@ -36,7 +36,7 @@ done
 sleep 2
 
 start_ts=$(date +%s%3N)
-(DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" setsid ./build/flamebrowser "${urls[0]}" \
+(DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" setsid env FLAME_ISOLATED=1 ./build/flamebrowser "${urls[0]}" \
    >"/tmp/bench_$label.log" 2>&1 </dev/null &)
 sleep 12
 ui=$(pgrep -x flamebrowser | head -1)
