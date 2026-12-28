@@ -40,7 +40,9 @@
 #include <X11/extensions/dpms.h>
 #include "adblock.h"
 #include "diag.h"
+#include "sitejudge.h"
 #include "store.h"
+#include "smart_shotter.hpp"
 
 #ifndef FLAME_NTP_URI
 #define FLAME_NTP_URI "file:///home/lucasds/Projects/flamebrowser/browser/extensions/flame-newtab/newtab.html"
@@ -108,12 +110,16 @@ typedef struct {
     int crashes;
     gint64 crash_us;
     WebKitWebView *view;
+    GtkWidget *overlay;      /* GtkOverlay raiz da aba (webview + camada SmartShotter) */
+    SmartTab *smart;         /* estado da hibernação inteligente (SmartShotter) */
     GtkWidget *ntp;          /* nova aba nativa (sem WebKitWebView/WebProcess) */
     int discarded;           /* webview destruída por inatividade; recria ao voltar */
     WebKitWebViewSessionState *state; /* voltar/avançar da aba descartada */
     gint64 hidden_since_us;  /* g_get_monotonic_time() quando ficou oculta */
     gint64 keep_until_us;    /* não descartar antes disso (formulário preenchido) */
     int suspended;           /* aba oculta com rAF/timers de render desacelerados via JS */
+    int weight;              /* SiteJudge: 0=desconhecido, 1=leve, 2=média, 3=pesada */
+    gint64 judged_us;        /* última classificação (para não repetir à toa) */
 } Tab;
 
 typedef struct { int type, x, y, w, h, arg; } Hit;
@@ -1533,17 +1539,18 @@ static void setup_web_context(void) {
         "memory-pressure-settings", pressure_on ? mem_pressure : NULL,
         "process-swap-on-cross-site-navigation-enabled", FALSE,
         NULL);
-    /* Modelo de cache: DOCUMENT_BROWSER é o default, com limites menores para
-     * máquinas de pouca RAM. FLAME_CACHE_MODEL=web|document|viewer permite
-     * selecionar outro perfil; web usa o cache mais agressivo do WebKit. */
+    /* Modelo de cache: DOCUMENT_VIEWER (padrão do SmartShotter) minimiza o
+     * Back/Forward Cache na RAM sem mexer nos limites de processo acima.
+     * FLAME_CACHE_MODEL=web|document|viewer permite selecionar outro perfil. */
     {
         const char *cm = getenv("FLAME_CACHE_MODEL");
-        WebKitCacheModel model = WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER;
+        WebKitCacheModel model = WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER;
         if (cm && strcmp(cm, "web") == 0) model = WEBKIT_CACHE_MODEL_WEB_BROWSER;
+        else if (cm && strcmp(cm, "document") == 0) model = WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER;
         else if (cm && strcmp(cm, "viewer") == 0) model = WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER;
         webkit_web_context_set_cache_model(web_ctx, model);
         if (getenv("FLAME_DEBUG")) {
-            fprintf(stderr, "FlameBrowser: cache_model=%s\n", cm ? cm : "document");
+            fprintf(stderr, "FlameBrowser: cache_model=%s\n", cm ? cm : "viewer");
             fflush(stderr);
         }
     }
@@ -1897,8 +1904,13 @@ void flame_diag_tab_snapshot(int *ntabs, int *live_views, int *hidden, int *susp
 
 static void focus_webview(void) {
     if (n_tabs <= 0 || active_tab < 0 || active_tab >= n_tabs) return;
-    if (tabs[active_tab].view) gtk_widget_grab_focus(GTK_WIDGET(tabs[active_tab].view));
-    else if (tabs[active_tab].ntp) gtk_widget_grab_focus(tabs[active_tab].ntp);
+    Tab *t = &tabs[active_tab];
+    if (t->view) gtk_widget_grab_focus(GTK_WIDGET(t->view));
+    else if (t->smart) {
+        GtkWidget *layer = smart_tab_get_layer(t->smart);
+        if (layer) gtk_widget_grab_focus(layer);
+    }
+    else if (t->ntp) gtk_widget_grab_focus(t->ntp);
 }
 
 static void sync_active_state(void) {
@@ -1912,6 +1924,7 @@ static void sync_active_state(void) {
 }
 
 static GtkWidget *tab_widget(const Tab *t) {
+    if (t->overlay) return t->overlay;
     if (t->view) return GTK_WIDGET(t->view);
     return t->ntp;
 }
@@ -1967,9 +1980,11 @@ static void attach_view(int idx, WebKitWebView *opener);
 static void bg_timer_arm(void);
 static void wire_view(WebKitWebView *view);
 static int  view_is_busy(WebKitWebView *v);
+static int  tab_must_run(const Tab *t);
 static void ensure_webview_for_tab(int idx, const char *uri);
 static void find_close(void);
 static void find_forget(void);
+static void find_forget_for_view(WebKitWebView *view);
 static void prompt_sync(void);
 static void prompt_forget(WebKitWebView *v);
 static void status_show(const char *uri);
@@ -2202,6 +2217,140 @@ static void sync_mute(void) {
         if (tabs[i].view) webkit_web_view_set_is_muted(tabs[i].view, tabs[i].muted || (hide && i != active_tab));
 }
 
+/* ---------- SmartShotter: integração com o gerenciador de abas ----------
+ * Cada aba WebKit vira um GtkOverlay (webview + camada Cairo do SmartShotter).
+ * O módulo não conhece índices: achamos a aba pelo ponteiro SmartTab. */
+static int find_tab_by_smart(const SmartTab *st) {
+    if (!st) return -1;
+    for (int i = 0; i < n_tabs; i++)
+        if (tabs[i].smart == st) return i;
+    return -1;
+}
+
+static WebKitWebView *create_view_for_tab(Tab *t, WebKitWebView *opener) {
+    setup_web_context();
+    WebKitWebView *related = opener ? opener : pick_related(&t->proc);
+    WebKitWebView *view = related
+        ? g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "settings", g_st_main,
+                       "user-content-manager", g_ucm, NULL)
+        : g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", web_ctx, "settings", g_st_main,
+                       "user-content-manager", g_ucm, NULL);
+    GdkRGBA bg = { 0x0b / 255.0, 0x0d / 255.0, 0x11 / 255.0, 1.0 };
+    webkit_web_view_set_background_color(view, &bg);
+    return view;
+}
+
+static int smart_hook_is_active(gpointer ud, SmartTab *st) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    return idx >= 0 && idx == active_tab;
+}
+
+static int smart_hook_should_skip(gpointer ud, SmartTab *st) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    if (idx < 0) return 1;
+    Tab *t = &tabs[idx];
+    if (editing || menu_open) return 1;
+    if (t->view) {
+        if (download_uses_view(t->view) || tab_must_run(t)) return 1;
+        if (view_is_busy(t->view)) return 1;
+    }
+    return 0;
+}
+
+static GtkWidget *smart_hook_create_webview(gpointer ud, SmartTab *st) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    if (idx < 0) return NULL;
+    Tab *t = &tabs[idx];
+    WebKitWebView *view = create_view_for_tab(t, NULL);
+    wire_view(view);
+    return GTK_WIDGET(view);
+}
+
+static void smart_hook_webview_created(gpointer ud, SmartTab *st, GtkWidget *widget) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    if (idx < 0) return;
+    Tab *t = &tabs[idx];
+    WebKitWebView *view = WEBKIT_WEB_VIEW(widget);
+    t->view = view;
+    t->discarded = 0;
+    t->suspended = 0;
+    t->loading = 1;
+    if (t->url) apply_site_media_policy(view, t->url);
+    sync_mute();
+}
+
+static void smart_hook_webview_removed(gpointer ud, SmartTab *st, GtkWidget *widget) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    if (idx < 0) return;
+    Tab *t = &tabs[idx];
+    WebKitWebView *view = WEBKIT_WEB_VIEW(widget);
+    if (t->view == view) t->view = NULL;
+    prompt_forget(view);
+    find_forget_for_view(view);
+    t->loading = 0;
+    t->suspended = 0;
+    t->playing = 0;
+    t->progress = 0;
+    t->discarded = 1;
+    flame_diag_mark("smart-hibernou");
+    if (idx == active_tab) {
+        sync_active_state();
+        sync_window_title();
+    }
+    sync_mute();
+    sync_chrome();
+    schedule_malloc_trim();
+}
+
+static void smart_hook_wake_finished(gpointer ud, SmartTab *st) {
+    (void)ud;
+    int idx = find_tab_by_smart(st);
+    if (idx < 0) return;
+    Tab *t = &tabs[idx];
+    t->discarded = 0;
+    t->loading = 0;
+    if (idx == active_tab) {
+        focus_webview();
+        sync_active_state();
+        sync_window_title();
+    }
+    sync_mute();
+    sync_chrome();
+}
+
+static const SmartTabHooks *smart_hooks_for(void) {
+    static SmartTabHooks hooks;
+    hooks.user_data = NULL;
+    hooks.web_context = web_ctx;
+    hooks.is_active = smart_hook_is_active;
+    hooks.should_skip = smart_hook_should_skip;
+    hooks.create_webview = smart_hook_create_webview;
+    hooks.on_webview_created = smart_hook_webview_created;
+    hooks.on_webview_removed = smart_hook_webview_removed;
+    hooks.on_wake_finished = smart_hook_wake_finished;
+    return &hooks;
+}
+
+static void smart_attach_for_tab(Tab *t, WebKitWebView *view) {
+    if (!t || !view) return;
+    if (!t->overlay) {
+        t->overlay = gtk_overlay_new();
+        gtk_widget_set_hexpand(t->overlay, TRUE);
+        gtk_widget_set_vexpand(t->overlay, TRUE);
+        gtk_widget_show(t->overlay);
+    }
+    gtk_container_add(GTK_CONTAINER(t->overlay), GTK_WIDGET(view));
+    gtk_widget_show(GTK_WIDGET(view));
+    stack_add_widget(t->overlay);
+    t->smart = smart_tab_create(t->overlay, GTK_WIDGET(view), smart_hooks_for());
+    if (t->smart) smart_tab_reset_idle(t->smart);
+}
+
 /* ---------- suspensão de render em aba oculta ----------
  * Aba oculta continua viva (timers, WebSocket, áudio intactos), mas passa a
  * relatar-se como "hidden" e o requestAnimationFrame é reduzido a ~1 Hz.
@@ -2282,7 +2431,8 @@ static void suspend_hidden_tabs(void) {
     for (int i = 0; i < n_tabs; i++) {
         if (i == active_tab || !tabs[i].view || tabs[i].suspended) continue;
         if (tabs[i].hidden_since_us <= 0) continue;
-        if (now - tabs[i].hidden_since_us < (gint64)secs * 1000000LL) continue;
+        int s = sitejudge_suspend_secs(i, secs);
+        if (now - tabs[i].hidden_since_us < (gint64)s * 1000000LL) continue;
         if (view_is_busy(tabs[i].view)) continue;
         set_tab_suspended(i, 1);
     }
@@ -2337,18 +2487,8 @@ static void on_adblock_ready(int user_requested) {
 static void attach_view(int idx, WebKitWebView *opener) {
     setup_web_context();
     Tab *t = &tabs[idx];
-    WebKitWebView *related = opener ? opener : pick_related(&t->proc);
-    t->view = related
-        ? g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "settings", g_st_main,
-                       "user-content-manager", g_ucm, NULL)
-        : g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", web_ctx, "settings", g_st_main,
-                       "user-content-manager", g_ucm, NULL);
-    /* fundo escuro evita flash branco ao abrir aba/página */
-    GdkRGBA bg = { 0x0b / 255.0, 0x0d / 255.0, 0x11 / 255.0, 1.0 };
-    webkit_web_view_set_background_color(t->view, &bg);
+    t->view = create_view_for_tab(t, opener);
     wire_view(t->view);
-    gtk_widget_show(GTK_WIDGET(t->view));
-    stack_add_widget(GTK_WIDGET(t->view));
     if (t->ntp) {
         GtkWidget *n = t->ntp;
         t->ntp = NULL;
@@ -2356,11 +2496,34 @@ static void attach_view(int idx, WebKitWebView *opener) {
     }
     t->discarded = 0;
     t->suspended = 0;
+    smart_attach_for_tab(t, t->view);
 }
 
 static void ensure_webview_for_tab(int idx, const char *uri) {
     if (idx < 0 || idx >= n_tabs) return;
     Tab *t = &tabs[idx];
+    if (t->smart) {
+        int st = smart_tab_state(t->smart);
+        if (!t->view) {
+            if (uri && *uri) tab_set_url(t, uri);
+            if (st == SMART_TAB_SMART_HIBERNATED) smart_tab_wake_up_to(t->smart, uri);
+            else if (st == SMART_TAB_SNAPSHOTTING) smart_tab_reset_idle(t->smart);
+            if (idx == active_tab) gtk_stack_set_visible_child(GTK_STACK(web_stack), tab_widget(t));
+            t->discarded = 0;
+            sync_mute();
+            sync_active_state();
+            sync_chrome();
+            return;
+        }
+        if (st == SMART_TAB_SNAPSHOTTING) smart_tab_reset_idle(t->smart);
+        if (uri && *uri) {
+            tab_set_url(t, uri);
+            view_load(t->view, uri, uri);
+        }
+        if (idx == active_tab && gtk_stack_get_visible_child(GTK_STACK(web_stack)) != tab_widget(t))
+            gtk_stack_set_visible_child(GTK_STACK(web_stack), tab_widget(t));
+        return;
+    }
     if (t->view) {
         if (uri && *uri) view_load(t->view, uri, uri);
         return;
@@ -2369,7 +2532,7 @@ static void ensure_webview_for_tab(int idx, const char *uri) {
     if (uri && *uri) tab_set_url(t, uri);
     attach_view(idx, NULL);
     t->loading = 1;
-    if (idx == active_tab) gtk_stack_set_visible_child(GTK_STACK(web_stack), GTK_WIDGET(t->view));
+    if (idx == active_tab) gtk_stack_set_visible_child(GTK_STACK(web_stack), tab_widget(t));
     if (t->state && !fresh) {
         webkit_web_view_restore_session_state(t->view, t->state);
         view_load(t->view, t->url, NULL);
@@ -2395,8 +2558,17 @@ static int insert_tab(int pos) {
 
 /* Torna idx a aba visível, criando/restaurando a view se preciso. */
 static void show_tab(int idx) {
+    int prev = active_tab;
     active_tab = idx;
+    if (prev != idx && prev >= 0 && prev < n_tabs && tabs[prev].smart) {
+        smart_tab_reset_idle(tabs[prev].smart);
+        smart_tab_notify_hidden(tabs[prev].smart);
+    }
     Tab *t = &tabs[idx];
+    if (t->smart) {
+        smart_tab_reset_idle(t->smart);
+        smart_tab_notify_visible(t->smart);
+    }
     t->hidden_since_us = 0;
     set_tab_suspended(idx, 0);
     menu_open = 0;
@@ -2428,6 +2600,10 @@ static void activate_tab(int idx) {
     if (idx == active_tab && tab_widget(&tabs[idx]) &&
         gtk_stack_get_visible_child(GTK_STACK(web_stack)) == tab_widget(&tabs[idx])) {
         tab_ensure = 1;
+        if (tabs[idx].smart && smart_tab_state(tabs[idx].smart) == SMART_TAB_SMART_HIBERNATED)
+            ensure_webview_for_tab(idx, NULL);
+        else if (tabs[idx].smart)
+            smart_tab_reset_idle(tabs[idx].smart);
         omnibox_close();
         focus_webview();
         sync_chrome();
@@ -2515,10 +2691,22 @@ static void close_tab(int idx) {
     n_tabs--;
     memset(&tabs[n_tabs], 0, sizeof(Tab));
     if (active_tab > idx || active_tab >= n_tabs) active_tab--;
-    if (old.view) {
+    if (old.view || old.smart) {
         if (was_active) find_forget();
-        prompt_forget(old.view);
+        if (old.view) prompt_forget(old.view);
+    }
+    if (old.smart) {
+        smart_tab_destroy(old.smart);
+        old.smart = NULL;
+    }
+    if (old.overlay) {
+        gtk_widget_destroy(old.overlay);
+        old.overlay = NULL;
+        old.view = NULL;
+        schedule_malloc_trim();
+    } else if (old.view) {
         gtk_widget_destroy(GTK_WIDGET(old.view));
+        old.view = NULL;
         schedule_malloc_trim();
     }
     if (old.ntp) gtk_widget_destroy(old.ntp);
@@ -2571,7 +2759,16 @@ static void discard_tab(int idx) {
     t->view = NULL;
     t->discarded = 1;
     t->loading = t->suspended = t->playing = 0;
-    gtk_widget_destroy(GTK_WIDGET(v));
+    if (t->smart) {
+        smart_tab_destroy(t->smart);
+        t->smart = NULL;
+    }
+    if (t->overlay) {
+        gtk_widget_destroy(t->overlay);
+        t->overlay = NULL;
+    } else {
+        gtk_widget_destroy(GTK_WIDGET(v));
+    }
     schedule_malloc_trim();
     sync_chrome();
 }
@@ -2594,15 +2791,17 @@ static int discard_secs(void) {
 }
 
 static void discard_hidden_tabs(void) {
-    int secs = discard_secs();
-    if (secs <= 0) return;
+    int base = discard_secs();
+    if (base <= 0) return;
     /* pouca RAM livre no sistema: não espera o prazo normal */
     long avail = mem_available_mb();
-    if (avail >= 0 && avail < ram_mb() / 8 && secs > 20) secs = 20;
+    if (avail >= 0 && avail < ram_mb() / 8 && base > 20) base = 20;
     gint64 now = g_get_monotonic_time();
     for (int i = 0; i < n_tabs; i++) {
         Tab *t = &tabs[i];
         if (i == active_tab || !t->view || t->hidden_since_us <= 0 || t->no_history) continue;
+        if (t->smart && smart_tab_state(t->smart) == SMART_TAB_WAKING_UP) continue;
+        int secs = sitejudge_discard_secs(i, base);
         if (now - t->hidden_since_us < (gint64)secs * G_USEC_PER_SEC || now < t->keep_until_us) continue;
         if (view_is_busy(t->view) || download_uses_view(t->view) || tab_must_run(t)) continue;
         t->keep_until_us = now + 60 * G_USEC_PER_SEC;   /* página travada não responde: não insistir */
@@ -2616,8 +2815,20 @@ static guint g_bg_timer = 0;
 static gboolean bg_timer_cb(gpointer data) {
     (void)data;
     g_bg_timer = 0;
+    /* SiteJudge: amostra de /proc uma vez por ciclo do timer que já existe
+     * (sem thread e sem poll próprio) e alimenta o estado de cada aba. */
+    if (sitejudge_enabled()) {
+        for (int i = 0; i < n_tabs; i++) {
+            Tab *t = &tabs[i];
+            int hidden = (i != active_tab);
+            int busy = t->view ? (view_is_busy(t->view) || tab_must_run(t)) : 0;
+            sitejudge_tab_state(i, t->view != NULL, hidden, busy, t->discarded);
+        }
+        sitejudge_tick();
+    }
     suspend_hidden_tabs();
     discard_hidden_tabs();
+    smart_coordinator_tick();
     int live = 0, awake = 0;
     for (int i = 0; i < n_tabs; i++) {
         if (i == active_tab || !tabs[i].view) continue;
@@ -3087,6 +3298,9 @@ static void find_close(void) {
     if (!g_find_view) return;
     webkit_find_controller_search_finish(webkit_web_view_get_find_controller(g_find_view));
     find_forget();
+}
+static void find_forget_for_view(WebKitWebView *view) {
+    if (g_find_view == view) find_close();
 }
 static void on_find_counted(WebKitFindController *fc, guint n, gpointer d) {
     (void)fc; (void)d;
@@ -4385,6 +4599,7 @@ static gboolean ntp_type_through(GdkEventKey *ev) {
 
 static gboolean on_window_key(GtkWidget *w, GdkEventKey *ev, gpointer data) {
     (void)w; (void)data;
+    if (cur_tab() && cur_tab()->smart) smart_tab_reset_idle(cur_tab()->smart);
     if (ev->keyval == GDK_KEY_Escape && !editing) {
         if (g_prompt.view && g_prompt.view == cur_view()) { prompt_answer(0); return TRUE; }
         if (g_panel) { panel_close(); return TRUE; }
@@ -4483,6 +4698,10 @@ static void force_full_repaint(void) {
             int w = gtk_widget_get_allocated_width(wv);
             int h = gtk_widget_get_allocated_height(wv);
             if (w > 0 && h > 0) gtk_widget_queue_resize(wv);
+        }
+        if (t->smart) {
+            GtkWidget *layer = smart_tab_get_layer(t->smart);
+            if (layer) gtk_widget_queue_draw(layer);
         }
     }
     if (overlay_widget) gtk_widget_queue_draw(overlay_widget);
@@ -5383,6 +5602,12 @@ static void on_window_destroy(GtkWidget *w, gpointer data) {
     session_write();
     g_session_on = 0;
     editing = 0;
+    for (int i = 0; i < n_tabs; i++) {
+        if (tabs[i].smart) {
+            smart_tab_destroy(tabs[i].smart);
+            tabs[i].smart = NULL;
+        }
+    }
     main_window = chrome_area = web_stack = overlay_widget = toast_label = status_label = NULL;
     prompt_bar = find_box = panel_box = NULL;
     g_panel = PANEL_NONE;
@@ -5542,6 +5767,9 @@ int main(int argc, char **argv) {
     }
     g_set_prgname("flamebrowser");
     gdk_set_program_class("FlameBrowser");
+    /* SmartShotter: árvore ATK local (sem bridge DBus) antes do gtk_init. */
+    setenv("GTK_A11Y", "atk", 1);
+    setenv("NO_AT_BRIDGE", "1", 1);
     int gargc = 1;
     gtk_init(&gargc, &argv);
     g_unix_signal_add(SIGTERM, quit_signal_cb, NULL);
@@ -5557,6 +5785,7 @@ int main(int argc, char **argv) {
     g_icon_dir = g_build_filename(g_profile_dir, "favicons", NULL);
     if (!private_mode) g_mkdir_with_parents(g_icon_dir, 0700);
     flame_diag_start();
+    sitejudge_init();
     if (getenv("FLAME_PROBE"))
         g_timeout_add_seconds(3, probe_timer_cb, NULL);
     GtkCssProvider *css = gtk_css_provider_new();

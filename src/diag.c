@@ -239,3 +239,20 @@ void flame_diag_mark(const char *event) {
     fprintf(stderr, "[stats] MARK %s\n", event ? event : "?");
     fflush(stderr);
 }
+
+/* Versão pública, sem estado e sem exigir FLAME_STATS: o SiteJudge usa isto
+ * para não ter uma segunda cópia da varredura de /proc. */
+void flame_diag_proc_list(FlameProcList *out) {
+    if (!out) return;
+    ProcStat raw[DIAG_MAX_PROC];
+    int n = collect_procs(raw, DIAG_MAX_PROC);
+    if (n > FLAME_PROC_MAX) n = FLAME_PROC_MAX;
+    out->count = n;
+    for (int i = 0; i < n; i++) {
+        out->p[i].pid = raw[i].pid;
+        g_strlcpy(out->p[i].name, raw[i].name, sizeof(out->p[i].name));
+        out->p[i].pss_kb = raw[i].pss_kb;
+        out->p[i].rss_kb = raw[i].rss_kb;
+        out->p[i].jiffies = read_proc_cpu(raw[i].pid);
+    }
+}
