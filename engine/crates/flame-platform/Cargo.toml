@@ -1,0 +1,16 @@
+[package]
+name = "flame-platform"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libc = "0.2.192"
+
+[[bin]]
+name = "flame-zygote"
+path = "src/bin/zygote.rs"
+
+[[bin]]
+name = "flame-s0-selftest"
+path = "src/bin/s0_selftest.rs"
