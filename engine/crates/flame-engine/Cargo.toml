@@ -1,14 +1,22 @@
 [package]
 name = "flame-engine"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 
 [dependencies]
 flame-core = { path = "../flame-core" }
-ab_glyph = "0.2"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
-tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
+flame-platform = { path = "../flame-platform" }
+libc = "0.2.192"
+encoding_rs = "0.8"
+swash = "0.2"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+resvg = { version = "0.45", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "ico"] }
+unicode-linebreak = "0.1"
+unicode-bidi = "0.3"
+wuff = "0.2"
+rquickjs-sys = "0.15"
 
 [[bin]]
 name = "flame-engine"

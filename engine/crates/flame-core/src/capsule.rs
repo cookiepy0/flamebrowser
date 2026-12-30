@@ -449,6 +449,56 @@ impl SealedCapsule {
         Ok(Self { fd, len: total_size })
     }
 
+    /// Como `build`, mas o produtor rasteriza cada tile direto no `memfd`,
+    /// sem buffer intermediário. `draw` recebe o índice e os pixels BGRA.
+    pub fn render(
+        layer_id: u32,
+        frame_seq: u64,
+        layer_w: u32,
+        layer_h: u32,
+        tiles: &[(u16, u16)],
+        mut draw: impl FnMut(usize, &mut [u32]),
+    ) -> Result<Self> {
+        if tiles.is_empty() || tiles.len() > MAX_TILES_PER_CAPSULE {
+            return Err(CapsuleError::BadTileCount);
+        }
+        // Dados alinhados: cabeçalho (64) + entradas (16 cada) é múltiplo de 16.
+        let data_offset = HEADER_SIZE + tiles.len() * ENTRY_SIZE;
+        let total_size = data_offset + tiles.len() * TILE_BYTES;
+        let fd = create_memfd(total_size)?;
+        {
+            let mut map = Mapping::map_read_write(fd.as_raw_fd(), total_size)?;
+            let buf = map.as_mut_slice();
+            buf[0..4].copy_from_slice(&CAPSULE_MAGIC);
+            put_u16(buf, 4, CAPSULE_VERSION);
+            put_u32(buf, 8, tiles.len() as u32);
+            put_u32(buf, 12, layer_id);
+            put_u64(buf, 16, frame_seq);
+            put_u32(buf, 24, layer_w);
+            put_u32(buf, 28, layer_h);
+            put_u64(buf, 32, data_offset as u64);
+            put_u64(buf, 40, total_size as u64);
+            for (i, &(tx, ty)) in tiles.iter().enumerate() {
+                let e = TileEntry { tx, ty, valid_w: TILE as u16, valid_h: TILE as u16 };
+                validate_tile_geometry(layer_w, layer_h, &e)?;
+                let off = HEADER_SIZE + i * ENTRY_SIZE;
+                put_u16(buf, off, tx);
+                put_u16(buf, off + 2, ty);
+                put_u16(buf, off + 4, TILE as u16);
+                put_u16(buf, off + 6, TILE as u16);
+            }
+            for i in 0..tiles.len() {
+                let off = data_offset + i * TILE_BYTES;
+                let t = &mut buf[off..off + TILE_BYTES];
+                // SAFETY: mmap é alinhado à página e `off` é múltiplo de 16.
+                let px = unsafe { slice::from_raw_parts_mut(t.as_mut_ptr() as *mut u32, TILE_BYTES / 4) };
+                draw(i, px);
+            }
+        }
+        apply_seals(fd.as_raw_fd())?;
+        Ok(Self { fd, len: total_size })
+    }
+
     pub fn as_raw_fd(&self) -> RawFd {
         self.fd.as_raw_fd()
     }

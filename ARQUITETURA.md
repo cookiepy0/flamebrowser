@@ -1411,7 +1411,8 @@ inteiro antes do primeiro site real. A ordem segue os gates da seção 10:
 
 #### 11.1.1 Status do protótipo (dez/2026)
 
-Existe um workspace Rust em `engine/` com três crates, sem rede/JS/mídia:
+Existe um workspace Rust em `engine/` com três crates, ainda sem JavaScript, sem
+mídia e **sem integração com a interface GTK** (o navegador segue no WebKit):
 
 - **`flame-platform`**: gerenciador de cgroup v2 (`flame-control.slice` /
   `flame-content.slice` / `tab-<id>` com `memory.max`, `memory.oom.group=1` e
@@ -1424,20 +1425,35 @@ Existe um workspace Rust em `engine/` com três crates, sem rede/JS/mídia:
   tiles 64×64, teto de 4 MiB/240 tiles por cápsula) e apresentador com
   validação de IDs/geometria/sequência; fuzz do parser incluído. O custo no
   E5300 e o gate S2 ainda precisam ser medidos.
-- **`flame-engine`**: fatia vertical HTML tolerante → DOM em arena → CSS
-  (seletores simples/descendente/filho, cascata, herança, cores/px/%/shorthand)
-  → layout de bloco e fluxo inline com fonte bitmap 5×7 embutida → pintura
-  RGBA8 por software → tiles → cápsulas seladas → `Presenter`. Não há VM
-  JavaScript, rede, imagens decodificadas, fontes reais, incrementalidade de
-  estilo/layout nem acessibilidade.
+- **`flame-engine`**: núcleo de conteúdo reescrito; a fatia vertical anterior foi
+  substituída. Fluxo: HTML5 incremental → DOM em arena (handles u32) → CSS com
+  blocos preguiçosos, estilos compartilhados e invalidação por dependência →
+  layout dirigido pelo DOM (bloco, inline, flex, grid, tabela, colunas, floats,
+  posicionados) com fragmentos imutáveis em cache → display list da região
+  visível → hash por tile → raster só do que mudou, direto na cápsula selada.
+  A rede (`net/`) roda em processo próprio sobre a libcurl, com cache, cookies,
+  CORS/ORB e bloqueio de anúncios.
 
-Testes atuais: `cargo test --offline` no workspace (10 em `flame-core`, 15
-unitários + 3 de integração em `flame-engine`, 6 unitários + 2 de integração em
-`flame-platform`). O binário `flame-engine --html ... --out page.ppm` renderiza
-e o teste de pipeline comprova HTML→cápsula selada→backing store do
-apresentador. Próximos passos continuam sendo fechar a contabilidade de S0,
-medir zygote/COW e custo de cápsulas, e só então avançar para JS/rede/páginas
-reais.
+O que falta, em ordem:
+
+1. **JavaScript** (`js/mod.rs`): só assinaturas vazias; scripts são ignorados. O
+   plano é QuickJS via `rquickjs-sys`, com o DOM quente em Rust e um prelúdio JS
+   avaliado uma vez no zygote e compartilhado por COW.
+2. **Modo `--zygote`**: um processo de conteúdo por documento, protocolo com a
+   interface, sandbox/Landlock/cgroup. Hoje só existe `--shot`, que **não**
+   aplica sandbox.
+3. **Interface**: `flameview.c/.h`, roteamento por aba em `main.c` e compilação do
+   motor em `compile`, mantendo o WebKit como alternativa.
+4. iframes, animações, texto em SVG, CSP, canvas 2D, armazenamento, mídia.
+5. Testes: os da fatia antiga foram removidos com ela e o `flame-engine` está sem
+   testes automatizados. `flame-core` e `flame-platform` mantêm os seus.
+
+Entrada, foco, seleção e formulários (`page/input.rs`, `page/form.rs`) compilam,
+mas ainda não foram exercitados. A verificação visual contra o Firefox cobriu
+example.com, Hacker News e um artigo da Wikipédia, sem JavaScript.
+
+Uso: `cd engine && cargo run --profile fast -p flame-engine -- --shot URL saida.png
+[--size LxA] [--scale N] [--scroll Y] [--full] [--wait ms] [--no-js] [--dark]`.
 
 ### 11.2 Complexidade e equipe
 
