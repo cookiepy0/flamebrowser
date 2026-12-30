@@ -6,7 +6,6 @@ publish = false
 
 [dependencies]
 flame-core = { path = "../flame-core" }
-flame-platform = { path = "../flame-platform" }
 libc = "0.2.192"
 encoding_rs = "0.8"
 swash = "0.2"
@@ -16,7 +15,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 unicode-linebreak = "0.1"
 unicode-bidi = "0.3"
 wuff = "0.2"
-rquickjs-sys = "0.15"
 
 [[bin]]
 name = "flame-engine"

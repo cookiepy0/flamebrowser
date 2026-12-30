@@ -1445,8 +1445,11 @@ O que falta, em ordem:
 3. **Interface**: `flameview.c/.h`, roteamento por aba em `main.c` e compilação do
    motor em `compile`, mantendo o WebKit como alternativa.
 4. iframes, animações, texto em SVG, CSP, canvas 2D, armazenamento, mídia.
-5. Testes: os da fatia antiga foram removidos com ela e o `flame-engine` está sem
-   testes automatizados. `flame-core` e `flame-platform` mantêm os seus.
+5. Testes: os da fatia antiga foram removidos com ela; o `flame-engine` agora
+   tem `tests/engine.rs` (URL, HTML/DOM, CSS, layout/pintura, sequência de
+   cápsulas em `Page::frame` e `--shot` sobre `file://`). `flame-core` cobre
+   `SealedCapsule::render` e `flame-platform` mantém os seus. Faltam testes de
+   rede/input/formulários e fuzz de HTML/CSS.
 
 Entrada, foco, seleção e formulários (`page/input.rs`, `page/form.rs`) compilam,
 mas ainda não foram exercitados. A verificação visual contra o Firefox cobriu

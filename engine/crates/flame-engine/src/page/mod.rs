@@ -1517,11 +1517,11 @@ impl Page {
             let t = Instant::now();
             self.stats.tiles += dirty.len() as u32;
             self.stats.frames += 1;
-            self.seq += 1;
             let (lw, lh) = ((self.tiles.cols * paint::TILE) as u32, (self.tiles.rows * paint::TILE) as u32);
             let mut p = Painter::new(&l, &mut self.f);
             for c in dirty.chunks(MAX_TILES_PER_CAPSULE) {
                 let e: Vec<(u16, u16)> = c.iter().map(|d| self.tiles.slot(d.tx, d.ty)).map(|s| (s.0 as u16, s.1 as u16)).collect();
+                self.seq += 1;
                 match SealedCapsule::render(1, self.seq, lw, lh, &e, |i, px| p.tile(&c[i], px)) {
                     Ok(c) => out.push(c),
                     Err(_) => {

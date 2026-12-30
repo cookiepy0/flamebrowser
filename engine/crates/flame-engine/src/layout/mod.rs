@@ -819,7 +819,7 @@ impl<'a> Lay<'a> {
         let n = b.n;
         let d = self.d;
         let name = d.n(n).name;
-        let mut nat: (f32, f32) = (f32::NAN, f32::NAN);
+        let nat: (f32, f32);
         let mut ratio = f32::NAN;
         if d.n(n).ns == Ns::Svg {
             let vb: Vec<f32> = d

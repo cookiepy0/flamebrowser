@@ -462,9 +462,22 @@ impl SealedCapsule {
         if tiles.is_empty() || tiles.len() > MAX_TILES_PER_CAPSULE {
             return Err(CapsuleError::BadTileCount);
         }
+        let mut seen = HashSet::with_capacity(tiles.len());
+        let mut entries = Vec::with_capacity(tiles.len());
+        for &(tx, ty) in tiles {
+            let e = TileEntry { tx, ty, valid_w: TILE as u16, valid_h: TILE as u16 };
+            validate_tile_geometry(layer_w, layer_h, &e)?;
+            if !seen.insert((tx, ty)) {
+                return Err(CapsuleError::DuplicateTile);
+            }
+            entries.push(e);
+        }
         // Dados alinhados: cabeçalho (64) + entradas (16 cada) é múltiplo de 16.
         let data_offset = HEADER_SIZE + tiles.len() * ENTRY_SIZE;
         let total_size = data_offset + tiles.len() * TILE_BYTES;
+        if total_size > MAX_CAPSULE_BYTES {
+            return Err(CapsuleError::TooLarge);
+        }
         let fd = create_memfd(total_size)?;
         {
             let mut map = Mapping::map_read_write(fd.as_raw_fd(), total_size)?;
@@ -478,14 +491,12 @@ impl SealedCapsule {
             put_u32(buf, 28, layer_h);
             put_u64(buf, 32, data_offset as u64);
             put_u64(buf, 40, total_size as u64);
-            for (i, &(tx, ty)) in tiles.iter().enumerate() {
-                let e = TileEntry { tx, ty, valid_w: TILE as u16, valid_h: TILE as u16 };
-                validate_tile_geometry(layer_w, layer_h, &e)?;
+            for (i, e) in entries.iter().enumerate() {
                 let off = HEADER_SIZE + i * ENTRY_SIZE;
-                put_u16(buf, off, tx);
-                put_u16(buf, off + 2, ty);
-                put_u16(buf, off + 4, TILE as u16);
-                put_u16(buf, off + 6, TILE as u16);
+                put_u16(buf, off, e.tx);
+                put_u16(buf, off + 2, e.ty);
+                put_u16(buf, off + 4, e.valid_w);
+                put_u16(buf, off + 6, e.valid_h);
             }
             for i in 0..tiles.len() {
                 let off = data_offset + i * TILE_BYTES;
@@ -975,6 +986,45 @@ mod tests {
         let cap = SealedCapsule::build(7, 1, 64, 64, &tiles).unwrap();
         let v = CapsuleView::open(cap.into_owned_fd()).unwrap();
         assert!(matches!(p.submit(&v), Err(CapsuleError::LayerMismatch)));
+    }
+
+    #[test]
+    fn render_writes_tiles_directly_and_validates() {
+        let p1 = pattern(1);
+        let p2 = pattern(2);
+        let fill = |px: &mut [u32], p: &[u8]| {
+            for (chunk, dst) in p.chunks_exact(4).zip(px.iter_mut()) {
+                *dst = u32::from_le_bytes(chunk.try_into().unwrap());
+            }
+        };
+        let tiles = [(0u16, 0u16), (1, 0)];
+        let cap = SealedCapsule::render(7, 3, 128, 64, &tiles, |i, px| {
+            fill(px, if i == 0 { &p1 } else { &p2 });
+        })
+        .unwrap();
+        let view = CapsuleView::open(cap.into_owned_fd()).unwrap();
+        let refs = [
+            TileRef { tx: 0, ty: 0, valid_w: 64, valid_h: 64, pixels: &p1 },
+            TileRef { tx: 1, ty: 0, valid_w: 64, valid_h: 64, pixels: &p2 },
+        ];
+        let built = SealedCapsule::build(7, 3, 128, 64, &refs).unwrap();
+        let expected = CapsuleView::open(built.into_owned_fd()).unwrap();
+        assert_eq!(view.bytes(), expected.bytes());
+        assert_eq!(view.parsed().tiles.len(), 2);
+
+        assert!(matches!(SealedCapsule::render(7, 1, 64, 64, &[], |_, _| {}), Err(CapsuleError::BadTileCount)));
+        assert!(matches!(
+            SealedCapsule::render(7, 1, 128, 64, &[(0, 0), (0, 0)], |_, _| {}),
+            Err(CapsuleError::DuplicateTile)
+        ));
+        assert!(matches!(
+            SealedCapsule::render(7, 1, 128, 64, &[(2, 0)], |_, _| {}),
+            Err(CapsuleError::BadGeometry)
+        ));
+        assert!(matches!(
+            SealedCapsule::render(7, 1, 100, 64, &[(1, 0)], |_, _| {}),
+            Err(CapsuleError::BadGeometry)
+        ));
     }
 
     #[test]

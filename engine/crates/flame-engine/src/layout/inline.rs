@@ -27,7 +27,7 @@ enum It {
     Atom { k: BoxId, bx: u32, f: Option<Rc<Frag>>, m: [f32; 4], img: Option<Rc<str>> },
     Float(BoxId, bool),
     Oof(BoxId),
-    Br(u32),
+    Br,
     Wbr,
     Block(BoxId),
 }
@@ -132,7 +132,7 @@ impl<'a> Lay<'a> {
                 }
                 K::Br(_) => {
                     c.txt.push('\n');
-                    c.p.push(P::I(It::Br(cur), c.txt.len() as u32));
+                    c.p.push(P::I(It::Br, c.txt.len() as u32));
                     c.sp = true;
                 }
                 K::Wbr => {
@@ -216,7 +216,7 @@ impl<'a> Lay<'a> {
                     match q {
                         b'\n' => {
                             c.txt.push('\n');
-                            c.p.push(P::I(It::Br(bx), c.txt.len() as u32));
+                            c.p.push(P::I(It::Br, c.txt.len() as u32));
                         }
                         b'\r' => {}
                         _ => {
@@ -236,7 +236,7 @@ impl<'a> Lay<'a> {
                 if nl && by[st..p].contains(&b'\n') {
                     for _ in by[st..p].iter().filter(|x| **x == b'\n') {
                         c.txt.push('\n');
-                        c.p.push(P::I(It::Br(bx), c.txt.len() as u32));
+                        c.p.push(P::I(It::Br, c.txt.len() as u32));
                     }
                     c.sp = true;
                 } else if !c.sp {
@@ -412,7 +412,7 @@ impl<'a> Lay<'a> {
                 }
                 It::Oof(_) => {}
                 It::Wbr => {}
-                It::Br(_) => {
+                It::Br => {
                     mx = mx.max(line);
                     mn = mn.max(unit);
                     line = 0.0;
@@ -513,7 +513,7 @@ impl<'a> Lay<'a> {
                 }
                 let avail = z - a;
                 let nw;
-                let mut add = 0.0;
+                let add;
                 match &mut t.it[i] {
                     It::Open(b) => {
                         let b = &t.bx[*b as usize];
@@ -561,7 +561,6 @@ impl<'a> Lay<'a> {
                                 self.split(&mut t, i, cut);
                                 i += 1;
                                 end = i;
-                                has = true;
                                 break;
                             }
                             if cut == 0 && has {
@@ -656,7 +655,7 @@ impl<'a> Lay<'a> {
                         i += 1;
                         continue;
                     }
-                    It::Br(_) => {
+                    It::Br => {
                         i += 1;
                         end = i;
                         forced = true;
@@ -769,7 +768,7 @@ impl<'a> Lay<'a> {
         let mut tail = end;
         while tail > start {
             match &t.it[tail - 1] {
-                It::Space { keep: false, .. } | It::Open(_) | It::Oof(_) | It::Float(..) | It::Wbr | It::Br(_) => tail -= 1,
+                It::Space { keep: false, .. } | It::Open(_) | It::Oof(_) | It::Float(..) | It::Wbr | It::Br => tail -= 1,
                 It::Close(b) if t.bx[*b as usize].bp[1] + t.bx[*b as usize].m[1] == 0.0 => tail -= 1,
                 _ => break,
             }
@@ -925,7 +924,7 @@ impl<'a> Lay<'a> {
 
         // Métricas verticais.
         let (mut up, mut dn) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        let strut = !self.d.quirks || cells.iter().any(|c| matches!(t.it[c.i], It::Word { .. } | It::Br(_) | It::Space { keep: true, .. }));
+        let strut = !self.d.quirks || cells.iter().any(|c| matches!(t.it[c.i], It::Word { .. } | It::Br | It::Space { keep: true, .. }));
         if strut {
             up = t.bx[0].la;
             dn = t.bx[0].ld;
@@ -988,7 +987,6 @@ impl<'a> Lay<'a> {
         }
         let mut lh = up + dn;
         if edge > lh {
-            dn += edge - lh;
             lh = edge;
         }
         let base = y + up;
